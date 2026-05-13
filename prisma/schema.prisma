@@ -1,0 +1,163 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum AccountType {
+  Assets
+  Liabilities
+  Equity
+  Revenue
+  Expense
+}
+
+enum UserRole {
+  ADMIN
+  USER
+}
+
+enum PlanStatus {
+  Active
+  Completed
+  Cancelled
+}
+
+enum RecurFrequency {
+  Daily
+  Weekly
+  Monthly
+  Yearly
+}
+
+model User {
+  id           String   @id @default(uuid())
+  username     String   @unique
+  passwordHash String
+  role         UserRole @default(USER)
+  createdAt    DateTime @default(now())
+
+  accounts       Account[]
+  transactions   Transaction[]
+  tags           Tag[]
+  deletedEntries DeletedTransaction[]
+
+  @@map("users")
+}
+
+model Account {
+  id             String      @id @default(uuid())
+  userId         String?
+  user           User?       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name           String
+  type           AccountType
+  prompt         String?
+  isDefault      Boolean     @default(false)
+  initialBalance Decimal?    @db.Decimal(20, 2)
+  parentId       String?
+  parent         Account?    @relation("AccountHierarchy", fields: [parentId], references: [id])
+  children       Account[]   @relation("AccountHierarchy")
+  entries        Entry[]
+  createdAt      DateTime    @default(now())
+  updatedAt      DateTime    @updatedAt
+
+  @@map("accounts")
+}
+
+model Tag {
+  id        String   @id @default(uuid())
+  userId    String?
+  user      User?    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name      String
+  color     String   @default("#6b7280")
+  createdAt DateTime @default(now())
+  transactions TransactionTag[]
+
+  @@map("tags")
+}
+
+model TransactionTag {
+  transactionId String
+  tagId         String
+  transaction   Transaction @relation(fields: [transactionId], references: [id], onDelete: Cascade)
+  tag           Tag         @relation(fields: [tagId], references: [id], onDelete: Cascade)
+
+  @@id([transactionId, tagId])
+  @@map("transaction_tags")
+}
+
+model Transaction {
+  id           String   @id @default(uuid())
+  userId       String
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  date         DateTime
+  description  String
+  currencyCode String   @default("CNY")
+  entries      Entry[]
+  tags         TransactionTag[]
+  installment  InstallmentPlan?
+  recurring    RecurringTemplate?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@map("transactions")
+}
+
+model Entry {
+  id            String      @id @default(uuid())
+  transactionId String
+  transaction   Transaction @relation(fields: [transactionId], references: [id], onDelete: Cascade)
+  accountId     String
+  account       Account     @relation(fields: [accountId], references: [id])
+  amount        Decimal     @db.Decimal(20, 2)
+  currencyCode  String?     @default("CNY")
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+
+  @@map("entries")
+}
+
+model InstallmentPlan {
+  id           String     @id @default(uuid())
+  transactionId String     @unique
+  transaction  Transaction @relation(fields: [transactionId], references: [id], onDelete: Cascade)
+  totalMonths  Int
+  currentMonth Int        @default(1)
+  interestRate Decimal?   @db.Decimal(5, 2)
+  status       PlanStatus @default(Active)
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+
+  @@map("installment_plans")
+}
+
+model RecurringTemplate {
+  id                String         @id @default(uuid())
+  transactionId     String         @unique
+  transaction       Transaction    @relation(fields: [transactionId], references: [id], onDelete: Cascade)
+  frequency         RecurFrequency
+  nextExecutionDate DateTime
+  isActive          Boolean        @default(true)
+  createdAt         DateTime       @default(now())
+  updatedAt         DateTime       @updatedAt
+
+  @@map("recurring_templates")
+}
+
+model DeletedTransaction {
+  id             String   @id @default(uuid())
+  userId         String
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  originalId     String
+  description    String
+  date           DateTime
+  currencyCode   String   @default("CNY")
+  entriesJson    String   @db.Text
+  deletedAt      DateTime @default(now())
+  recoveredAt    DateTime?
+
+  @@map("deleted_transactions")
+}
